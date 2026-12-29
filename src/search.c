@@ -230,7 +230,7 @@ int kissat_search (kissat *solver) {
         CONFLICTS + GET_OPTION (incrementalluckyinit);
     const uint64_t greedy_decisions =
         DECISIONS + GET_OPTION (incrementalluckydecisions);
-    while (!res) {
+    while (!res && !solver->propagator.delayed.invalid) {
       clause *conflict = kissat_search_propagate (solver);
       if (conflict)
         res = kissat_analyze (solver, conflict);

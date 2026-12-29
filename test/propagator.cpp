@@ -14,6 +14,7 @@
 // propagator between solves. Separate processes check that a callback
 // calling into the solver is refused (not on Windows, which has no fork()).
 #include "theory.h"
+#include <cstring>
 
 #ifndef _WIN32
 #include <csignal>
@@ -97,6 +98,11 @@ void check_refusals() {
       !refused([](kissat *s) { (void)kissat_solve(s); }) ||
       !refused([](kissat *s) { kissat_add_observed_var(s, 2); }) ||
       !refused([](kissat *s) { kissat_remove_observed_var(s, 1); }) ||
+      !refused([](kissat *s) { kissat_set_deferred_reasons(s, 0); }) ||
+      !refused([](kissat *s) {
+        kissat_deferred_statistics d;
+        kissat_get_deferred_statistics(s, &d);
+      }) ||
       !refused([](kissat *s) { kissat_disconnect_external_propagator(s); }))
     fail(0, "a callback calling into the solver was not refused");
 }
@@ -106,6 +112,8 @@ void check_refusals() {
 } // namespace
 
 int main(int argc, char **argv) {
+  const bool deferred = argc > 2 && !std::strcmp(argv[2], "--deferred");
+  unsigned long long enqueued = 0, discarded = 0, explained = 0;
   const unsigned rounds = argc > 1 ? std::atoi(argv[1]) : 300;
 #ifndef _WIN32
   check_refusals();
@@ -160,6 +168,8 @@ int main(int argc, char **argv) {
     theory.value.assign(vars + 1, 0);
     theory.lazy = round % 9 == 4;
     theory.propagating = !theory.lazy && round % 4 != 3;
+    if (deferred && theory.propagating)
+      theory.saved.resize(vars + 1);
     theory.checking_only = theory.lazy || round % 8 == 7;
     theory.deciding = !theory.lazy && round % 5 == 1;
     theory.advising = !theory.lazy && round % 3 == 2;
@@ -183,6 +193,8 @@ int main(int argc, char **argv) {
     kissat_set_terminate(solver, &terminator, Terminator::terminate);
     kissat_external_propagator callbacks = theory.callbacks();
     kissat_connect_external_propagator(solver, &callbacks);
+    if (!theory.saved.empty())
+      kissat_set_deferred_reasons(solver, 1);
     for (int v : watched)
       kissat_add_observed_var(solver, v);
 
@@ -193,6 +205,8 @@ int main(int argc, char **argv) {
           kissat_disconnect_external_propagator(solver);
           theory.reset_assignment();
           kissat_connect_external_propagator(solver, &callbacks);
+          if (!theory.saved.empty())
+            kissat_set_deferred_reasons(solver, 1);
           for (int v : watched)
             kissat_add_observed_var(solver, v);
           reconnected++;
@@ -316,6 +330,13 @@ int main(int argc, char **argv) {
       answers[result == 10 ? 0 : result == 20 ? 1 : 2]++;
     }
     kissat_disconnect_external_propagator(solver);
+    kissat_deferred_statistics d;
+    kissat_get_deferred_statistics(solver, &d);
+    if (d.pending || d.invalid || d.enqueued != d.materialized + d.discarded)
+      fail(round, "inconsistent deferred statistics");
+    enqueued += d.enqueued;
+    discarded += d.discarded;
+    explained += d.materialized;
     kissat_release(solver);
     total.add(theory.counts);
   }
@@ -336,10 +357,14 @@ int main(int argc, char **argv) {
               total.shuffled, total.weakened, total.duplicated, total.broken,
               total.terminated, late, late_fixed, after_unsat, unobserved,
               reconnected);
+  if (deferred)
+    std::printf("deferred %llu, materialized %llu, discarded %llu\n",
+                enqueued, explained, discarded);
   const bool covered =
       answers[0] && answers[1] && lazy_solves && total.propagations &&
       total.conflicts && total.rejected && total.decisions && total.eager &&
-      total.shuffled && total.weakened && total.duplicated && total.broken &&
+      total.shuffled && total.weakened && total.duplicated &&
+      (deferred ? explained && discarded : total.broken && !enqueued) &&
       total.gave_up && total.terminated && total.is_decision && late &&
       late_fixed && after_unsat && unobserved && reconnected;
   return covered ? 0 : 1;

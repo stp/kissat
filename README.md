@@ -11,7 +11,7 @@ Coincidentally "kissat" also means "cats" in Finnish.
 
 Run `./configure && make test` to configure, build and test in `build`.
 
-This checkout extends 4.0.4 with incremental solving. Set the `incremental`
+This checkout extends 4.0.5 with incremental solving. Set the `incremental`
 option to 1 before the first solve, then use `kissat_assume` for assumptions
 that expire after each solve and `kissat_failed` to query a failed assumption
 core. Clauses may be added between solves, including clauses over previously
@@ -76,17 +76,19 @@ interface: `kissat_connect_external_propagator` takes CaDiCaL's callbacks as
 C function pointers, and `kissat_add_observed_var` protects a variable and
 has its assignments told. Notifications follow the trail, with root
 assignments told at the root and assignments kept by chronological
-backtracking told again. Propagated literals take their reason clause at
-once; that clause, like every external clause, propagates, conflicts or
-waits as the trail makes it, and conflicts are analyzed like learned ones.
+backtracking told again. By default the solver asks for the reason of
+each new propagation immediately. The clause can propagate, conflict
+or wait, depending on the trail. See [deferred reasons](DEFERRED.md)
+for opt-in explanations during conflict and failed-assumption analysis.
 A complete assignment is a model only when the propagator accepts it, so
 lucky and greedy assignments are skipped while one is connected. Optional
 callbacks decide literals and, as in STP's CaDiCaL fork, advise the
-polarity of observed variables the ordinary heuristic picked; a lazy
-propagator (`is_lazy`) only checks complete assignments. A proposed literal
-that its reason does not imply, or a run of proposals that change nothing,
-ends the round of propagation instead of repeating. Callbacks may call only
-`kissat_is_decision` and `kissat_terminate`; the other calls abort.
+polarity of observed variables the ordinary heuristic picked. A lazy
+propagator (`is_lazy`) only checks complete assignments. In eager mode
+a reason that fails to imply its proposal ends the propagation round.
+A malformed deferred reason detected in analysis causes an unknown
+result and requires releasing the solver. Callbacks may call only
+`kissat_is_decision` and `kissat_terminate`. Other calls abort.
 `KISSAT_HAS_EXTERNAL_PROPAGATOR` identifies the interface, and debug
 builds check the propagator's state after every notification.
 `test/propagator.cpp` checks it against a propagator holding clauses the
@@ -118,10 +120,11 @@ build with `./configure -g -fPIC --shared` and run
 against a separately linked CaDiCaL library, including factoring and aggressive
 inprocessing. Compile it with both libraries and their include directories.
 
-This is [STP's fork](https://github.com/stp/kissat). The `master` and
-`upstream` branches mirror unmodified upstream 4.0.4; `stp` carries the
-incremental extension and a CMake library build. The implementation uses
-[Kissat Extras](https://github.com/aytey/kissat_extras) as a reference.
+This branch combines [STP's incremental fork](https://github.com/stp/kissat)
+with [Kissat 4.0.5](https://github.com/arminbiere/kissat/tree/rel-4.0.5).
+STP's restoration and assumption handling draw on
+[Kissat Extras](https://github.com/aytey/kissat_extras). Its external
+propagator interface adapts CaDiCaL's callbacks to C.
 
 The CMake build supports the same POSIX toolchains as upstream and installs
 `libkissat.a` and `include/kissat/kissat.h`:

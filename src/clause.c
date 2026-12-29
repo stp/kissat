@@ -130,7 +130,8 @@ void kissat_new_unwatched_binary_clause (kissat *solver, unsigned first,
 reference kissat_new_original_clause (kissat *solver) {
   const unsigned size = SIZE_STACK (solver->clause);
   unsigned *lits = BEGIN_STACK (solver->clause);
-  kissat_sort_literals (solver, size, lits);
+  // add_original uses the second watch's level to backtrack and assign.
+  kissat_sort_literals (solver, size, lits, false);
   reference res = new_clause (solver, true, false, 0, size, lits);
   return res;
 }

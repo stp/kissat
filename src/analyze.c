@@ -530,6 +530,9 @@ int kissat_analyze (kissat *solver, clause *conflict) {
     return 20;
   }
 
+  if (solver->propagator.delayed.pending &&
+      !kissat_explain_cone (solver, &conflict, INVALID_LIT))
+    return 0; // poisoned, stop the search without analyzing
   START (analyze);
   if (!solver->probing) {
     update_trail_average (solver);

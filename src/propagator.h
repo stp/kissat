@@ -14,6 +14,8 @@ typedef struct propagator propagator;
 struct propagator {
   kissat_external_propagator callbacks;
   bool connected;
+  bool defer;
+  kissat_deferred_statistics delayed;
   bool calling;            // inside a callback
   unsigned notified;       // trail position up to which it heard
   unsigned notified_level; // decision levels it heard about
@@ -37,6 +39,8 @@ struct propagator {
       "can not call into the solver from a propagator callback")
 
 struct kissat;
+struct clause;
+bool kissat_explain_cone (struct kissat *, struct clause **, unsigned);
 
 void kissat_release_propagator (struct kissat *);
 void kissat_propagator_flush (struct kissat *);

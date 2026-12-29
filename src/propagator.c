@@ -26,7 +26,7 @@
 // that chronological backtracking keeps above the new level is told again
 // afterwards, at the level it now sits at.
 //
-// A literal the propagator implies comes with its reason clause at once,
+// By default an implication comes with its reason clause at once,
 // and that clause goes through the same path as an external clause: it is
 // added (redundant for reasons, as the propagator says for the others) and
 // then propagates, conflicts or simply waits, whatever the trail makes it.
@@ -114,6 +114,7 @@ void kissat_connect_external_propagator (
     p->callbacks.advise_decision_polarity = 0;
   }
   p->connected = true;
+  p->defer = false;
   p->notified = 0;
   p->notified_level = 0;
   p->propagated = INVALID_PROPAGATED;
@@ -180,6 +181,10 @@ void kissat_remove_observed_var (kissat *solver, int evar) {
   const unsigned eidx = ABS (evar);
   if (!observing (p, eidx))
     return;
+  // A queued reason may refer to this variable. Drop unmaterialized
+  // assignments before changing observation or the client's prefix.
+  if (p->delayed.pending)
+    backtrack_to_root (solver);
   unobserve (solver, eidx);
   int *q = BEGIN_STACK (p->observed);
   for (all_stack (int, other, p->observed))
@@ -197,6 +202,10 @@ void kissat_reset_observed_vars (kissat *solver) {
   kissat_require_initialized (solver);
   kissat_require_outside_callbacks (solver);
   propagator *p = PROPAGATOR;
+  // Disconnect also passes here. Never allow retained assignments to
+  // outlive the reason callback that can explain them.
+  if (p->delayed.pending)
+    backtrack_to_root (solver);
   for (all_stack (int, eidx, p->observed))
     unobserve (solver, (unsigned) eidx);
   CLEAR_STACK (p->observed);
@@ -394,6 +403,148 @@ static void swap_literals (unsigned *lits, unsigned i, unsigned j) {
   lits[j] = tmp;
 }
 
+// Opt in per connection, without changing the callback table.
+void kissat_set_deferred_reasons (kissat *solver, int enabled) {
+  kissat_require_initialized (solver);
+  kissat_require_outside_callbacks (solver);
+  propagator *p = PROPAGATOR;
+  kissat_require (p->connected, "connect a propagator first");
+  kissat_require (!enabled || p->callbacks.propagate,
+                  "deferred propagation needs a propagating callback");
+  if (p->defer == (enabled != 0))
+    return;
+  backtrack_to_root (solver);
+  p->defer = enabled != 0;
+}
+
+void kissat_get_deferred_statistics (kissat *solver,
+                                     kissat_deferred_statistics *statistics) {
+  kissat_require_initialized (solver);
+  kissat_require_outside_callbacks (solver);
+  kissat_require (statistics, "zero statistics pointer");
+  *statistics = solver->propagator.delayed;
+}
+
+// The reason must imply exactly this assignment using its old prefix.
+// If all antecedents are strictly below its assigned level, weaken the
+// valid clause by the negation of the decision on that level. This keeps
+// the two highest watches and the recorded implication level consistent
+// even for unary reasons and chronological backtracking.
+static bool materialize (kissat *solver, unsigned lit) {
+  propagator *p = PROPAGATOR;
+  assigned *a = ASSIGNED (lit);
+  assert (a->deferred && a->level && VALUE (lit) > 0);
+  assert (EMPTY_STACK (solver->clause));
+  const int elit = kissat_export_literal (solver, lit);
+  bool found = false;
+  unsigned top = 0;
+  CLEAR_STACK (p->literals);
+  PUSH_STACK (solver->clause, lit);
+  for (int other; (other = CALL_INT (add_reason_clause_lit,
+                                     p->callbacks.state, elit));) {
+    PUSH_STACK (p->literals, other);
+    if (other == elit) {
+      found = true;
+      continue;
+    }
+    const unsigned ilit = import_active (solver, other);
+    if (ilit == INVALID_LIT || IDX (ilit) == IDX (lit) || VALUE (ilit) >= 0)
+      goto INVALID;
+    if (!LEVEL (ilit) || solver->marks[ilit])
+      continue;
+    if (LEVEL (ilit) > a->level || TRAIL (ilit) >= a->trail)
+      goto INVALID;
+    solver->marks[ilit] = 1;
+    if (LEVEL (ilit) == a->level)
+      top = SIZE_STACK (solver->clause);
+    PUSH_STACK (solver->clause, ilit);
+  }
+  if (!found)
+    goto INVALID;
+  for (all_stack (unsigned, other, solver->clause))
+    solver->marks[other] = 0;
+  ADD_UNCHECKED_EXTERNAL (SIZE_STACK (p->literals),
+                          BEGIN_STACK (p->literals));
+  if (!top) {
+    const unsigned guard = NOT (FRAME (a->level).decision);
+    assert (VALUE (guard) < 0 && LEVEL (guard) == a->level);
+    assert (TRAIL (guard) < a->trail);
+    top = SIZE_STACK (solver->clause);
+    PUSH_STACK (solver->clause, guard);
+    p->delayed.weakened++;
+  }
+  unsigned *lits = BEGIN_STACK (solver->clause);
+  swap_literals (lits, 1, top);
+  const reference ref = new_clause (solver, true);
+  a->binary = ref == INVALID_REF;
+  a->reason = a->binary ? lits[1] : ref;
+  a->deferred = false;
+  assert (p->delayed.pending);
+  p->delayed.pending--;
+  p->delayed.materialized++;
+  p->statistics.clauses++;
+  CLEAR_STACK (solver->clause);
+  return true;
+
+INVALID:
+  for (all_stack (unsigned, other, solver->clause))
+    solver->marks[other] = 0;
+  CLEAR_STACK (solver->clause);
+  p->delayed.invalid++;
+  return false;
+}
+
+static void visit_antecedent (kissat *solver, unsigned lit) {
+  assigned *a = ASSIGNED (lit);
+  if (a->level && !a->analyzed)
+    kissat_push_analyzed (solver, solver->assigned, IDX (lit));
+}
+
+// Traverse the backward cone once, including lower levels needed during
+// clause minimization, shrinking, and failed-assumption analysis. The
+// search and callback trails do not move in this routine. Clause creation
+// can reallocate the arena. Only references survive such a call.
+bool kissat_explain_cone (kissat *solver, clause **conflict,
+                          unsigned failing) {
+  propagator *p = PROPAGATOR;
+  assert (p->defer && p->delayed.pending && solver->level);
+  assert (!solver->probing && EMPTY_STACK (solver->analyzed));
+  p->delayed.closures++;
+  reference saved = INVALID_REF;
+  if (conflict) {
+    if ((*conflict)->size > 2)
+      saved = kissat_reference_clause (solver, *conflict);
+    for (all_literals_in_clause (lit, (*conflict)))
+      visit_antecedent (solver, lit);
+  } else
+    visit_antecedent (solver, failing);
+  for (size_t i = 0; i < SIZE_STACK (solver->analyzed); i++) {
+    if (!p->delayed.pending)
+      break;
+    const unsigned idx = PEEK_STACK (solver->analyzed, i);
+    assigned *a = solver->assigned + idx;
+    p->delayed.visited++;
+    if (a->deferred) {
+      const unsigned pos = LIT (idx);
+      const unsigned lit = VALUE (pos) > 0 ? pos : NOT (pos);
+      if (!materialize (solver, lit))
+        break;
+    }
+    if (a->binary)
+      visit_antecedent (solver, a->reason);
+    else if (a->reason != DECISION_REASON) {
+      clause *c = kissat_dereference_clause (solver, a->reason);
+      for (all_literals_in_clause (other, c))
+        if (IDX (other) != idx)
+          visit_antecedent (solver, other);
+    }
+  }
+  if (saved != INVALID_REF)
+    *conflict = kissat_dereference_clause (solver, saved);
+  kissat_reset_only_analyzed_literals (solver);
+  return !p->delayed.invalid;
+}
+
 // Add the clause in 'propagator.literals', external literals the
 // propagator handed over. Returns 0 when the trail did not change, -1 when
 // it did (a propagation, a backtrack or an analyzed conflict), 20 when the
@@ -553,6 +704,12 @@ static int propagate_literal (kissat *solver, int elit) {
     return 1;
   if (VALUE (ilit) > 0)
     return 0;
+  if (p->defer && solver->level && !VALUE (ilit) &&
+      observing (p, ABS (elit))) {
+    kissat_assign_deferred (solver, ilit);
+    p->statistics.propagated++;
+    return -1;
+  }
   CLEAR_STACK (p->literals);
   bool contained = false;
   for (int other; (other = CALL_INT (add_reason_clause_lit,
@@ -679,5 +836,6 @@ int kissat_is_decision (kissat *solver, int elit) {
   if (ilit == INVALID_LIT || !VALUE (ilit))
     return 0;
   const assigned *const a = ASSIGNED (ilit);
-  return a->level && !a->binary && a->reason == DECISION_REASON;
+  return a->level && !a->binary && !a->deferred &&
+         a->reason == DECISION_REASON;
 }

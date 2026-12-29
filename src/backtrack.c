@@ -12,6 +12,12 @@ static inline void unassign (kissat *solver, value *values, unsigned lit) {
   LOG ("unassign %s", LOGLIT (lit));
   assert (values[lit] > 0);
   const unsigned not_lit = NOT (lit);
+  if (ASSIGNED (lit)->deferred) {
+    assert (solver->propagator.delayed.pending);
+    solver->propagator.delayed.pending--;
+    solver->propagator.delayed.discarded++;
+    ASSIGNED (lit)->deferred = false;
+  }
   values[lit] = values[not_lit] = 0;
   assert (solver->unassigned < VARS);
   solver->unassigned++;

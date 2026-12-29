@@ -17,6 +17,7 @@ struct assigned {
   unsigned trail;
 
   bool analyzed : 1;
+  bool deferred : 1; // external, no allocated clause until needed
   bool binary : 1;
   bool poisoned : 1;
   bool removable : 1;
@@ -44,6 +45,7 @@ void kissat_learned_unit (struct kissat *, unsigned lit);
 void kissat_original_unit (struct kissat *, unsigned lit);
 
 void kissat_assign_decision (struct kissat *, unsigned lit);
+void kissat_assign_deferred (struct kissat *, unsigned lit);
 
 void kissat_assign_binary (struct kissat *, unsigned, unsigned);
 

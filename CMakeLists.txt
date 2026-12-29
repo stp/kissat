@@ -112,6 +112,24 @@ if(BUILD_TESTING)
         set_tests_properties(incremental-api-reuse-${_reuse}
             PROPERTIES TIMEOUT 180 LABELS incremental)
     endforeach()
+    add_executable(kissat-retained-test test/retained.cpp)
+    target_compile_features(kissat-retained-test PRIVATE cxx_std_17)
+    target_link_libraries(kissat-retained-test PRIVATE kissat)
+    add_test(NAME retained-trail-insertion COMMAND kissat-retained-test)
+    set_tests_properties(retained-trail-insertion PROPERTIES TIMEOUT 60
+        LABELS incremental)
+    add_executable(kissat-deferred-test test/deferred.cpp)
+    target_compile_features(kissat-deferred-test PRIVATE cxx_std_17)
+    target_link_libraries(kissat-deferred-test PRIVATE kissat)
+    add_test(NAME deferred-reasons COMMAND kissat-deferred-test)
+    set_tests_properties(deferred-reasons PROPERTIES TIMEOUT 120
+        LABELS propagator)
+    add_executable(kissat-deferred-exhaustive-test test/deferred-exhaustive.cpp)
+    target_compile_features(kissat-deferred-exhaustive-test PRIVATE cxx_std_17)
+    target_link_libraries(kissat-deferred-exhaustive-test PRIVATE kissat)
+    add_test(NAME deferred-exhaustive COMMAND kissat-deferred-exhaustive-test)
+    set_tests_properties(deferred-exhaustive PROPERTIES TIMEOUT 120
+        LABELS propagator)
     add_executable(kissat-allocator-test test/allocator.cpp)
     target_compile_features(kissat-allocator-test PRIVATE cxx_std_17)
     target_link_libraries(kissat-allocator-test PRIVATE kissat)
@@ -126,7 +144,10 @@ if(BUILD_TESTING)
     target_compile_features(kissat-propagator-test PRIVATE cxx_std_17)
     target_link_libraries(kissat-propagator-test PRIVATE kissat)
     add_test(NAME external-propagator COMMAND kissat-propagator-test 200)
-    set_tests_properties(external-propagator PROPERTIES TIMEOUT 300
+    add_test(NAME external-propagator-deferred
+        COMMAND kissat-propagator-test 300 --deferred)
+    set_tests_properties(external-propagator external-propagator-deferred
+        PROPERTIES TIMEOUT 300
         LABELS propagator)
     add_executable(kissat-propagator-exchange-test test/propagator-exchange.cpp)
     target_compile_features(kissat-propagator-exchange-test PRIVATE cxx_std_17)
