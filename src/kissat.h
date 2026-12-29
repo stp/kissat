@@ -7,6 +7,7 @@
 #define KISSAT_HAS_CLAUSE_EXCHANGE 1
 #define KISSAT_HAS_EXTERNAL_PROPAGATOR 1
 #define KISSAT_HAS_ROOT_SIMPLIFY 1
+#define KISSAT_HAS_DEFERRED_REASONS 1
 
 #include <stddef.h>
 #include <stdint.h>
@@ -130,9 +131,9 @@ int kissat_root_fixed (kissat *solver, int lit);
 // External propagation, the IPASIR-UP interface (an STP extension), with
 // CaDiCaL's callbacks as C function pointers and the decision polarity
 // advice of STP's CaDiCaL fork. Requires the 'incremental' option and no
-// proof. The callbacks run inside 'kissat_solve' and may not call back
-// into the solver, except 'kissat_is_decision' and 'kissat_terminate';
-// every other call from a callback is refused.
+// proof. Callbacks run during search and also when a retained trail is
+// shortened between solves. They may only call 'kissat_is_decision' and
+// 'kissat_terminate' on the solver.
 //
 // The propagator is told, in trail order, every assignment of an observed
 // variable ('notify_assignment'), every new decision level and every
@@ -146,8 +147,8 @@ int kissat_root_fixed (kissat *solver, int lit);
 // literal with 'add_external_clause_lit' up to a zero, may only name active
 // (or fixed) variables, and are redundant when it sets 'is_forgettable'.
 // The optional 'propagate' returns an implied literal of an observed
-// variable, or zero, and 'add_reason_clause_lit' then reads its reason
-// clause, which contains it. The optional 'decide' returns an unassigned
+// variable, or zero. By default 'add_reason_clause_lit' reads its reason
+// clause immediately. The optional 'decide' returns an unassigned
 // literal of an observed variable to decide, or zero. The optional
 // 'advise_decision_polarity' sees the literal the ordinary heuristic is
 // about to decide, for observed variables only, and returns it, its
@@ -183,5 +184,31 @@ void kissat_add_observed_var (kissat *solver, int var);
 void kissat_remove_observed_var (kissat *solver, int var);
 void kissat_reset_observed_vars (kissat *solver);
 int kissat_is_decision (kissat *solver, int lit);
+
+// Optional deferred reasons for a connected propagator with 'propagate'.
+// Set between solves. Changing mode backtracks to the root. Each new
+// connection starts in eager mode. An unassigned observed literal implied
+// above the root is enqueued at the current decision level. Root and
+// contradictory proposals still request a reason immediately.
+//
+// Save the reason before returning the implication. It may be requested
+// later, out of order or never, including across incremental solves.
+// Keep it available until the assignment is undone. Stream the clause
+// through 'add_reason_clause_lit' up to a zero. It must contain the
+// signed implication and otherwise only literals falsified at the time
+// of propagation. It must follow from the permanent theory, even after
+// disconnect. An invalid deferred reason detected during analysis makes
+// this and future solves return 0. Read the statistics and release.
+//
+// Statistics are cumulative across solves and connections, except for
+// 'pending'. enqueued = materialized + discarded + pending.
+typedef struct kissat_deferred_statistics {
+  uint64_t enqueued, materialized, discarded, weakened, closures, visited;
+  uint64_t pending, invalid;
+} kissat_deferred_statistics;
+
+void kissat_set_deferred_reasons (kissat *solver, int enabled);
+void kissat_get_deferred_statistics (kissat *solver,
+                                     kissat_deferred_statistics *statistics);
 
 #endif

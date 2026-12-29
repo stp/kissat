@@ -62,6 +62,9 @@ int kissat_assign_assumption (kissat *solver) {
     assert (ilit != INVALID_LIT);
     const value v = VALUE (ilit);
     if (v < 0) {
+      if (solver->propagator.delayed.pending &&
+          !kissat_explain_cone (solver, 0, ilit))
+        return 0;
       failed_assumptions (solver, elit, ilit);
       return 20;
     }

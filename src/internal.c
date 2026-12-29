@@ -682,6 +682,8 @@ int kissat_solve (kissat *solver) {
                   "incomplete clause (terminating zero not added)");
   kissat_require (!solver->solve_calls || GET_OPTION (incremental),
                   "enable incremental before repeated solving");
+  if (solver->propagator.delayed.invalid)
+    return 0;
   prepare_incremental (solver);
   CLEAR_STACK (solver->failed);
   const size_t previous = SIZE_STACK (solver->previous_assumptions);

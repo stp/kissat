@@ -64,6 +64,7 @@ static inline void kissat_assign (kissat *solver, const bool probing,
   b.trail = trail;
 
   b.analyzed = false;
+  b.deferred = false;
   b.binary = binary;
   b.poisoned = false;
   b.reason = reason;

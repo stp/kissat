@@ -145,6 +145,7 @@ static inline void backbone_assign (kissat *solver, unsigned_array *trail,
   const unsigned idx = IDX (lit);
   struct assigned *a = assigned + idx;
   a->reason = reason;
+  a->deferred = false;
   a->level = solver->level;
 }
 

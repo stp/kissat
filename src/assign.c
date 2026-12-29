@@ -31,6 +31,17 @@ void kissat_assign_decision (kissat *solver, unsigned lit) {
   LOG ("assign %s decision", LOGLIT (lit));
 }
 
+void kissat_assign_deferred (kissat *solver, unsigned lit) {
+  // DECISION_REASON is a non-reference for clause collection. The deferred
+  // bit distinguishes it from the unique decision of this frame.
+  assert (solver->level && !solver->probing);
+  kissat_assign (solver, false, solver->level, false, lit, DECISION_REASON);
+  ASSIGNED (lit)->deferred = true;
+  solver->propagator.delayed.enqueued++;
+  solver->propagator.delayed.pending++;
+  LOG ("assign %s deferred external implication", LOGLIT (lit));
+}
+
 void kissat_assign_binary (kissat *solver, unsigned lit, unsigned other) {
   assert (VALUE (other) < 0);
   assigned *assigned = solver->assigned;

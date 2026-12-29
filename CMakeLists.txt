@@ -118,6 +118,12 @@ if(BUILD_TESTING)
     add_test(NAME retained-trail-insertion COMMAND kissat-retained-test)
     set_tests_properties(retained-trail-insertion PROPERTIES TIMEOUT 60
         LABELS incremental)
+    add_executable(kissat-deferred-test test/deferred.cpp)
+    target_compile_features(kissat-deferred-test PRIVATE cxx_std_17)
+    target_link_libraries(kissat-deferred-test PRIVATE kissat)
+    add_test(NAME deferred-reasons COMMAND kissat-deferred-test)
+    set_tests_properties(deferred-reasons PROPERTIES TIMEOUT 120
+        LABELS propagator)
     add_executable(kissat-allocator-test test/allocator.cpp)
     target_compile_features(kissat-allocator-test PRIVATE cxx_std_17)
     target_link_libraries(kissat-allocator-test PRIVATE kissat)
