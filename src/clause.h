@@ -76,7 +76,8 @@ reference kissat_new_irredundant_clause (struct kissat *);
 reference kissat_new_redundant_clause (struct kissat *, unsigned glue);
 
 #ifndef INLINE_SORT
-void kissat_sort_literals (struct kissat *, unsigned size, unsigned *lits);
+void kissat_sort_literals (struct kissat *, unsigned size, unsigned *lits,
+                           bool rewatch);
 #endif
 
 void kissat_connect_clause (struct kissat *, clause *);

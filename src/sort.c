@@ -86,7 +86,7 @@ static inline
                           const value *const values,
                           const assigned *assigned,
 #endif
-                          unsigned size, unsigned *lits) {
+                          unsigned size, unsigned *lits, bool rewatch) {
 #ifndef INLINE_SORT
   const value *const values = solver->values;
   const assigned *const assigned = solver->assigned;
@@ -96,7 +96,11 @@ static inline
   if (size > 2) {
     value v = move_smallest_literal_to_front (solver, values, assigned,
                                               (u >= 0), 1, size, lits);
-    if (u > 0 && v < 0) {
+    // Only rewatching an existing clause needs the latest falsifier
+    // on the trail. During incremental insertion the antecedents can
+    // be out of level order. Keep the highest false level selected by
+    // move_smallest_literal_to_front so they all survive backtracking.
+    if (rewatch && u > 0 && v < 0) {
       const unsigned lit0 = lits[0], lit1 = lits[1];
       const unsigned idx0 = IDX (lit0), idx1 = IDX (lit1);
       const struct assigned *a0 = assigned + idx0, *a1 = assigned + idx1;
