@@ -51,6 +51,9 @@ struct Theory {
   std::vector<int> trail;                // variables, in notification order
   std::vector<size_t> levels;            // trail size at each new level
   std::vector<int> reason, pending;
+  // A nonempty table selects deferred mode. Keep an immutable copy from
+  // propagation time for each live implication, including its sign.
+  std::vector<std::vector<int>> saved;
   int reason_for = 0;
   size_t reason_at = 0, pending_at = 0;
   bool propagating = true, deciding = false, advising = false;
@@ -257,7 +260,7 @@ struct Theory {
       counts.duplicated++;
       break;
     case 3: { // weakened by an open literal: no longer a reason
-      if (pick(4))
+      if (!saved.empty() || pick(4))
         break;
       for (size_t v = 1; v < observed.size(); v++)
         if (observed[v] && !value[v] && int(v) != std::abs(unit)) {
@@ -286,16 +289,26 @@ struct Theory {
         t.reason.push_back(lit);
     if (t.mangling)
       t.mangle(unit);
+    if (!t.saved.empty())
+      t.saved[std::abs(unit)] = t.reason;
     t.reason_for = unit;
     t.reason_at = 0;
     return unit;
   }
   static int add_reason_clause_lit(void *state, int lit) {
     auto &t = *static_cast<Theory *>(state);
+    if (!t.saved.empty() && !t.reason_at) {
+      t.reason = t.saved.at(std::abs(lit));
+      if (std::find(t.reason.begin(), t.reason.end(), lit) == t.reason.end())
+        fail(t.round, "missing saved implication");
+      t.reason_for = lit;
+    }
     if (t.reason.empty() || t.reason_for != lit)
       fail(t.round, "asked for the reason of another literal");
-    if (t.reason_at == t.reason.size())
+    if (t.reason_at == t.reason.size()) {
+      t.reason_at = 0;
       return 0;
+    }
     return t.reason[t.reason_at++];
   }
   static int decide(void *state) {
